@@ -133,7 +133,7 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.2</span></h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v5.1</span></h1>
   <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
@@ -153,7 +153,7 @@
       <input type="range" id="ts" min="0.005" max="0.1" step="0.005" value="0.03">
       <output id="tsVal">30 ms</output>
     </div>
-    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir le chariot au centre du rail (18 cm du capteur). Rail de 36 cm, inclinaison limitée à ±14°, frottements de roulement inclus.</div>
+    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir le chariot au centre du rail (18 cm du capteur). Rail de 36 cm, inclinaison limitée à ±6°, frottements de roulement. Capteur : mesure toutes les 25 ms avec bruit, moyenne glissante sur 8 mesures et rejet des aberrations (comme le code Arduino de la vidéo). Moteur : vitesse de manivelle limitée, le rail ne peut pas sauter d'angle.</div>
   </section>
 
   <section class="panel">
@@ -172,8 +172,8 @@
     <div id="console"><div class="info">Console prête. log("…") écrit ici, les erreurs de ton code apparaissent en rouge.</div></div>
     <div class="help">
       Ton code doit définir <code>function controle(etat, mem, log)</code> et retourner l'angle du rail en radians (borné à ±0.25).
-      <code>etat</code> = <code>{ d, v, theta, consigne, t, dt, tenu }</code> avec <code>d</code> = distance capteur→chariot en cm,
-      <code>v</code> = vitesse en cm/s, <code>consigne</code> = 18 cm (centre du rail, fixe),
+      <code>etat</code> = <code>{ d, v, theta, consigne, t, dt, tenu }</code> avec <code>d</code> = distance <b>filtrée</b> capteur→chariot en cm (moyenne glissante du HC-SR04),
+      <code>v</code> = vitesse estimée en cm/s (dérivée de la mesure), <code>consigne</code> = 18 cm (centre du rail, fixe),
       <code>tenu</code> = true pendant que tu tiens le chariot. <code>mem</code> = objet persistant · <code>log(texte)</code> = console.
     </div>
   </section>
@@ -213,8 +213,12 @@
   var TARGET_CM = BEAM_CM / 2;
   var PX_PER_M = 2400;
   var FRICTION = 0.4;
-  var THETA_MAX = 0.25;
+  var THETA_MAX = 0.10;
   var PHYS_DT = 1 / 240;
+  var SENSOR_MS = 0.025;
+  var NBUF = 8;
+  var VWIN = 3;
+  var SLEW = 0.4;
 
   var state, mem, ctrlFn, running, ctrlAcc, simT;
   var history = [];
@@ -232,9 +236,10 @@
 
   var EX_PID = [
     "// PID façon Arduino PID_v1 — objectif : chariot au CENTRE (consigne = 18 cm fixe)",
-    "// Retourne l'angle du rail en radians (borné à ±0.25 automatiquement)",
+    "// etat.d = mesure FILTRÉE du HC-SR04 (moyenne glissante), etat.v = vitesse estimée",
+    "// Retourne l'angle du rail en radians (borné à ±0.10, manivelle à vitesse limitée)",
     "function controle(etat, mem, log) {",
-    "  const Kp = 0.02, Ki = 0.001, Kd = 0.04;",
+    "  const Kp = 0.01, Ki = 0.001, Kd = 0.006;",
     "",
     "  const err = etat.consigne - etat.d;   // écart au centre en cm, mesuré par le HC-SR04",
     "",
@@ -294,7 +299,10 @@
   }
 
   function fullReset() {
-    state = { x: 0.28, v: 0, theta: 0, thetaCmd: 0 };
+    state = { x: 0.28, v: 0, theta: 0, thetaCmd: 0,
+              senAcc: 0, buf: [], fbuf: [], filtered: 28, vMeas: 0, vCtl: 0 };
+    for (var i = 0; i < NBUF; i++) { state.buf.push(28); }
+    state.fbuf.push(28);
     mem = {};
     simT = 0;
     ctrlAcc = 0;
@@ -423,18 +431,16 @@
   sim.addEventListener("pointercancel", release);
 
   function runController(dt) {
-    var dCm = state.x * 100;
-    var vCm = state.v * 100;
     var target = TARGET_CM;
     if (!running || drag.on) { return state.thetaCmd || 0; }
     if (!ctrlFn) {
-      var err = target - dCm;
+      var err = target - state.filtered;
       mem.integ = clamp((mem.integ || 0) + err * dt, -8, 8);
-      return clamp(0.02 * err + 0.001 * mem.integ + 0.04 * (-vCm), -THETA_MAX, THETA_MAX);
+      return clamp(0.01 * err + 0.001 * mem.integ + 0.006 * (-state.vCtl), -THETA_MAX, THETA_MAX);
     }
     try {
       var out = ctrlFn(
-        { d: dCm, v: vCm, theta: state.theta, consigne: target, t: simT, dt: dt, tenu: false },
+        { d: state.filtered, v: state.vCtl, theta: state.theta, consigne: target, t: simT, dt: dt, tenu: false },
         mem,
         function (txt) { logLine(String(txt)); }
       );
@@ -453,9 +459,31 @@
 
   function physics() {
     var ts = parseFloat(tsInput.value);
+
+    state.senAcc += PHYS_DT;
+    while (state.senAcc >= SENSOR_MS - 1e-9) {
+      state.senAcc -= SENSOR_MS;
+      var raw = state.x * 100 + (Math.random() - 0.5) * 1.2;
+      if (Math.random() < 0.01) { raw += 25; }
+      if (raw > 38 || raw < -2) { raw = state.filtered; }
+      state.buf.push(raw);
+      if (state.buf.length > NBUF) { state.buf.shift(); }
+      var sum = 0;
+      for (var i = 0; i < state.buf.length; i++) { sum += state.buf[i]; }
+      state.filtered = sum / state.buf.length;
+      state.fbuf.push(state.filtered);
+      if (state.fbuf.length > VWIN + 1) { state.fbuf.shift(); }
+      if (state.fbuf.length > VWIN) {
+        state.vMeas = (state.fbuf[state.fbuf.length - 1] - state.fbuf[0]) / (VWIN * SENSOR_MS) / 100;
+      }
+      state.vCtl = 0.6 * state.vMeas + 0.4 * state.v;
+    }
+
     ctrlAcc += PHYS_DT;
     if (ctrlAcc >= ts - 1e-9) {
-      state.thetaCmd = runController(ts);
+      var u = runController(ts);
+      var dTheta = clamp(u - state.thetaCmd, -SLEW * ts, SLEW * ts);
+      state.thetaCmd = clamp(state.thetaCmd + dTheta, -THETA_MAX, THETA_MAX);
       ctrlAcc = 0;
     }
     if (drag.on) {
@@ -464,7 +492,7 @@
       simT += PHYS_DT;
       return;
     }
-    state.theta += (state.thetaCmd - state.theta) * 0.25;
+    state.theta += (state.thetaCmd - state.theta) * 0.5;
     var a = G * Math.sin(state.theta) - FRICTION * state.v;
     state.v += a * PHYS_DT;
     state.x += state.v * PHYS_DT;
@@ -776,14 +804,14 @@
       acc += elapsed;
       while (acc >= PHYS_DT) { physics(); acc -= PHYS_DT; }
       if (now - lastChart > 40 && !drag.on) {
-        history.push({ t: simT, d: state.x * 100, c: TARGET_CM });
+        history.push({ t: simT, d: state.filtered, c: TARGET_CM });
         if (history.length > 1500) { history.shift(); }
         lastChart = now;
       }
     }
     drawScene();
     drawChart();
-    distOut.textContent = (state.x * 100).toFixed(1) + " cm";
+    distOut.textContent = state.filtered.toFixed(1) + " cm";
     cibleOut.textContent = TARGET_CM + " cm";
     angOut.textContent = (state.theta * 180 / Math.PI).toFixed(1) + "°";
     velOut.textContent = (state.v * 100).toFixed(1) + " cm/s";
