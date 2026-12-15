@@ -133,7 +133,7 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v5.2</span></h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v5.3</span></h1>
   <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
@@ -153,7 +153,7 @@
       <input type="range" id="ts" min="0.005" max="0.1" step="0.005" value="0.03">
       <output id="tsVal">30 ms</output>
     </div>
-    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir le chariot au centre du rail (18 cm du capteur). Rail de 36 cm, inclinaison limitée à ±6°, frottements de roulement. Capteur : mesure toutes les 25 ms avec bruit, moyenne glissante sur 8 mesures et rejet des aberrations (comme le code Arduino de la vidéo). Moteur : vitesse de manivelle limitée, le rail ne peut pas sauter d'angle.</div>
+    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir le chariot au centre du rail (18 cm du capteur). Physique réaliste (salle de classe, 20 °C) : gravité terrestre g = 9,81 m/s², frottement de roulement du chariot sur le rail, frottement sec des roulements (adhérence statique : le chariot ne bouge que si la pente suffit à la vaincre), traînée de l'air (ρ = 1,204 kg/m³). Rail de 36 cm, inclinaison limitée à ±6°. Capteur : mesure toutes les 25 ms avec bruit, moyenne glissante sur 8 mesures et rejet des aberrations (comme le code Arduino de la vidéo). Moteur pas-à-pas : manivelle lente (±0,12 rad/s max), le rail ne peut pas sauter d'angle — le retour au centre prend plusieurs secondes, comme sur le vrai système.</div>
   </section>
 
   <section class="panel">
@@ -212,13 +212,21 @@
   var HALF_M = BEAM_CM / 200;
   var TARGET_CM = BEAM_CM / 2;
   var PX_PER_M = 2400;
-  var FRICTION = 0.4;
+  var RHO_AIR = 1.204;
+  var M_CHARIOT = 0.15;
+  var A_CHARIOT = 0.003;
+  var CD_CHARIOT = 1.1;
+  var K_AIR = (0.5 * RHO_AIR * CD_CHARIOT * A_CHARIOT) / M_CHARIOT;
+  var CRR = 0.008;
+  var A_COULOMB = 0.012;
+  var STICK_V = 0.004;
   var THETA_MAX = 0.10;
   var PHYS_DT = 1 / 240;
   var SENSOR_MS = 0.025;
   var NBUF = 8;
   var VWIN = 3;
-  var SLEW = 0.4;
+  var SLEW = 0.12;
+  var LAG_MOTEUR = 0.3;
 
   var state, mem, ctrlFn, running, ctrlAcc, simT;
   var history = [];
@@ -236,26 +244,29 @@
 
   var EX_PID = [
     "// PID façon Arduino PID_v1 — objectif : chariot au CENTRE (consigne = 18 cm fixe)",
-    "// etat.d = mesure FILTRÉE du HC-SR04 (moyenne glissante), etat.v = vitesse estimée",
+    "// etat.d = mesure FILTRÉE du HC-SR04 (moyenne glissante), etat.v = vitesse estimée (cm/s)",
     "// Retourne l'angle du rail en radians (borné à ±0.10, manivelle à vitesse limitée)",
+    "// Gains adaptés à la physique réaliste : frottements + moteur lent = commandes douces",
     "function controle(etat, mem, log) {",
-    "  const Kp = 0.01, Ki = 0.001, Kd = 0.006;",
+    "  const Kp = 0.004, Ki = 0.0025, Kd = 0.004;",
     "",
     "  const err = etat.consigne - etat.d;   // écart au centre en cm, mesuré par le HC-SR04",
     "",
-    "  // Terme intégral borné (anti-windup simplifié)",
+    "  // Terme intégral borné, remis à zéro quand l'erreur change de signe (anti-windup)",
     "  let integ = (mem.integ || 0) + err * etat.dt;",
-    "  integ = Math.max(-8, Math.min(8, integ));",
-    "",
-    "  // Dérivée sur la mesure : -v, pas de coup quand on lâche le chariot",
-    "  const u = Kp * err + Ki * integ + Kd * (-etat.v);",
+    "  if (mem.errPrec !== undefined && err * mem.errPrec < 0) { integ = 0; }",
+    "  mem.errPrec = err;",
+    "  integ = Math.max(-2, Math.min(2, integ));",
     "  mem.integ = integ;",
     "",
-    "  if (!mem.ok && Math.abs(err) < 0.5 && Math.abs(etat.v) < 0.5) {",
+    "  // Dérivée sur la vitesse : freine avant d'arriver, pas de coup quand on lâche le chariot",
+    "  const u = Kp * err + Ki * integ + Kd * (-etat.v);",
+    "",
+    "  if (!mem.ok && Math.abs(err) < 1 && Math.abs(etat.v) < 1) {",
     "    mem.ok = true;",
     '    log("✅ Chariot au centre à t = " + etat.t.toFixed(1) + " s");',
     "  }",
-    "  if (mem.ok && Math.abs(err) > 1) { mem.ok = false; }",
+    "  if (mem.ok && Math.abs(err) > 2) { mem.ok = false; }",
     "",
     "  return u;",
     "}"
@@ -435,8 +446,11 @@
     if (!running || drag.on) { return state.thetaCmd || 0; }
     if (!ctrlFn) {
       var err = target - state.filtered;
-      mem.integ = clamp((mem.integ || 0) + err * dt, -8, 8);
-      return clamp(0.01 * err + 0.001 * mem.integ + 0.006 * (-state.vCtl * 100), -THETA_MAX, THETA_MAX);
+      var integ = clamp((mem.integ || 0) + err * dt, -2, 2);
+      if (mem.errPrec !== undefined && err * mem.errPrec < 0) { integ = 0; }
+      mem.errPrec = err;
+      mem.integ = integ;
+      return clamp(0.004 * err + 0.0025 * mem.integ + 0.004 * (-state.vCtl * 100), -THETA_MAX, THETA_MAX);
     }
     try {
       var out = ctrlFn(
@@ -492,9 +506,22 @@
       simT += PHYS_DT;
       return;
     }
-    state.theta += (state.thetaCmd - state.theta) * 0.5;
-    var a = G * Math.sin(state.theta) - FRICTION * state.v;
-    state.v += a * PHYS_DT;
+    state.theta += (state.thetaCmd - state.theta) * LAG_MOTEUR;
+    var drive = G * Math.sin(state.theta);
+    var aRoul = CRR * G * Math.cos(state.theta);
+    var aSec = A_COULOMB;
+    var v = state.v;
+    var frotKin = aRoul + aSec + K_AIR * v * v;
+    var frotStat = aRoul + aSec;
+    if (Math.abs(v) < STICK_V && Math.abs(drive) <= frotStat) {
+      state.v = 0;
+    } else if (v > 0 || (v === 0 && drive > frotStat)) {
+      state.v = v + (drive - frotKin) * PHYS_DT;
+      if (state.v < 0) { state.v = 0; }
+    } else {
+      state.v = v + (drive + frotKin) * PHYS_DT;
+      if (state.v > 0) { state.v = 0; }
+    }
     state.x += state.v * PHYS_DT;
     simT += PHYS_DT;
     if (state.x < 0.012 || state.x > BEAM_CM / 100 - 0.012) {
