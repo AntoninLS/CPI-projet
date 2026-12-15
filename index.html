@@ -133,7 +133,7 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab</h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v2.1</span></h1>
   <p>Le système en grand, ton code en dessous : tu testes ici, tu passes au propre quand ça marche.</p>
 </header>
 <div class="wrap">
@@ -187,8 +187,27 @@
 (function () {
   "use strict";
 
+  window.addEventListener("error", function (e) {
+    try {
+      var c = document.getElementById("console");
+      if (c) {
+        var d = document.createElement("div");
+        d.className = "err";
+        d.textContent = "Erreur JS : " + e.message + " (ligne " + e.lineno + ")";
+        c.appendChild(d);
+      }
+    } catch (_) {}
+  });
+
   var sim = document.getElementById("sim");
   var chart = document.getElementById("chart");
+  if (!chart && sim && sim.parentNode) {
+    chart = document.createElement("canvas");
+    chart.id = "chart";
+    chart.width = 1060;
+    chart.height = 150;
+    sim.parentNode.insertBefore(chart, sim.nextSibling);
+  }
   var sctx = sim.getContext("2d");
   var cctx = chart.getContext("2d");
 
