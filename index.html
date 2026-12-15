@@ -133,32 +133,27 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.0</span></h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.1</span></h1>
   <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
 
   <section class="panel">
-    <h2>⚙️ SYSTÈME — rail sur charnière, NEMA-17 + manivelle, HC-SR04 à gauche, chariot</h2>
+    <h2>⚙️ SYSTÈME — rail sur charnière, NEMA-17 + manivelle, HC-SR04 à gauche, cible = CENTRE</h2>
     <canvas id="sim" width="1060" height="470"></canvas>
     <canvas id="chart" width="1060" height="170"></canvas>
     <div class="readouts">
       <div><span>HC-SR04 : distance capteur → chariot</span><b id="distOut">28.0 cm</b></div>
-      <div><span>Cible (potentiomètre)</span><b id="cibleOut">28 cm</b></div>
+      <div><span>Cible : centre du rail</span><b id="cibleOut">18 cm</b></div>
       <div><span>Angle rail</span><b id="angOut">0.0°</b></div>
       <div><span>Vitesse chariot</span><b id="velOut">0.0 cm/s</b></div>
-    </div>
-    <div class="slider-row">
-      <label>🎛️ Potentiomètre — distance cible (comme sur la vidéo)</label>
-      <input type="range" id="pot" min="8" max="30" step="1" value="28">
-      <output id="potVal">28 cm</output>
     </div>
     <div class="slider-row">
       <label>⏱️ Période d'échantillonnage du contrôleur (30 ms sur l'Arduino)</label>
       <input type="range" id="ts" min="0.005" max="0.1" step="0.005" value="0.03">
       <output id="tsVal">30 ms</output>
     </div>
-    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir la distance de consigne. Rail de 36 cm, inclinaison limitée à ±14°, frottements de roulement inclus.</div>
+    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir le chariot au centre du rail (18 cm du capteur). Rail de 36 cm, inclinaison limitée à ±14°, frottements de roulement inclus.</div>
   </section>
 
   <section class="panel">
@@ -178,7 +173,7 @@
     <div class="help">
       Ton code doit définir <code>function controle(etat, mem, log)</code> et retourner l'angle du rail en radians (borné à ±0.25).
       <code>etat</code> = <code>{ d, v, theta, consigne, t, dt, tenu }</code> avec <code>d</code> = distance capteur→chariot en cm,
-      <code>v</code> = vitesse en cm/s, <code>consigne</code> = distance cible en cm (potentiomètre),
+      <code>v</code> = vitesse en cm/s, <code>consigne</code> = 18 cm (centre du rail, fixe),
       <code>tenu</code> = true pendant que tu tiens le chariot. <code>mem</code> = objet persistant · <code>log(texte)</code> = console.
     </div>
   </section>
@@ -215,6 +210,7 @@
   var G = 9.81;
   var BEAM_CM = 36;
   var HALF_M = BEAM_CM / 200;
+  var TARGET_CM = BEAM_CM / 2;
   var PX_PER_M = 2400;
   var FRICTION = 0.4;
   var THETA_MAX = 0.25;
@@ -227,9 +223,7 @@
   var codeEl = document.getElementById("code");
   var consoleEl = document.getElementById("console");
   var runState = document.getElementById("runState");
-  var potInput = document.getElementById("pot");
   var tsInput = document.getElementById("ts");
-  var potVal = document.getElementById("potVal");
   var tsVal = document.getElementById("tsVal");
   var distOut = document.getElementById("distOut");
   var cibleOut = document.getElementById("cibleOut");
@@ -237,12 +231,12 @@
   var velOut = document.getElementById("velOut");
 
   var EX_PID = [
-    "// PID façon Arduino PID_v1 — la cible est la distance HC-SR04 → chariot (cm)",
+    "// PID façon Arduino PID_v1 — objectif : chariot au CENTRE (consigne = 18 cm fixe)",
     "// Retourne l'angle du rail en radians (borné à ±0.25 automatiquement)",
     "function controle(etat, mem, log) {",
     "  const Kp = 0.09, Ki = 0.005, Kd = 0.04;",
     "",
-    "  const err = etat.consigne - etat.d;   // écart en cm, mesuré par le HC-SR04",
+    "  const err = etat.consigne - etat.d;   // écart au centre en cm, mesuré par le HC-SR04",
     "",
     "  // Terme intégral borné (anti-windup simplifié)",
     "  let integ = (mem.integ || 0) + err * etat.dt;",
@@ -254,7 +248,7 @@
     "",
     "  if (!mem.ok && Math.abs(err) < 0.5 && Math.abs(etat.v) < 0.5) {",
     "    mem.ok = true;",
-    '    log("✅ Chariot à la cible (" + etat.consigne + " cm) à t = " + etat.t.toFixed(1) + " s");',
+    '    log("✅ Chariot au centre à t = " + etat.t.toFixed(1) + " s");',
     "  }",
     "  if (mem.ok && Math.abs(err) > 1) { mem.ok = false; }",
     "",
@@ -320,7 +314,7 @@
   document.getElementById("btnRun").addEventListener("click", function () {
     try {
       var fn = compile(codeEl.value);
-      var test = fn({ d: 28, v: 0, theta: 0, consigne: 28, t: 0, dt: 0.03, tenu: false }, {}, function () {});
+      var test = fn({ d: 28, v: 0, theta: 0, consigne: TARGET_CM, t: 0, dt: 0.03, tenu: false }, {}, function () {});
       if (typeof test !== "number" || isNaN(test)) {
         throw new Error("controle() doit retourner un nombre (l'angle en radians). Reçu : " + String(test));
       }
@@ -362,10 +356,6 @@
     }
   });
 
-  potInput.addEventListener("input", function () {
-    potVal.textContent = potInput.value + " cm";
-  });
-  potVal.textContent = potInput.value + " cm";
   tsInput.addEventListener("input", function () {
     tsVal.textContent = Math.round(parseFloat(tsInput.value) * 1000) + " ms";
   });
@@ -435,7 +425,7 @@
   function runController(dt) {
     var dCm = state.x * 100;
     var vCm = state.v * 100;
-    var target = parseFloat(potInput.value);
+    var target = TARGET_CM;
     if (!running || drag.on) { return state.thetaCmd || 0; }
     if (!ctrlFn) {
       var err = target - dCm;
@@ -685,8 +675,8 @@
     drawChariot(sctx, cartB.x, cartB.y, state.theta, drag.on);
     drawSensorHead(endL.x, endL.y, cartB.x, cartB.y, state.theta);
 
-    var cibleX = p.x + (parseFloat(potInput.value) / 100 - HALF_M) * Math.cos(state.theta) * PX_PER_M;
-    var cibleY = p.y + (parseFloat(potInput.value) / 100 - HALF_M) * Math.sin(state.theta) * PX_PER_M;
+    var cibleX = p.x;
+    var cibleY = p.y;
     sctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
     sctx.setLineDash([4, 5]);
     sctx.lineWidth = 2;
@@ -698,7 +688,7 @@
     sctx.fillStyle = "#00e5ff";
     sctx.font = "bold 12px sans-serif";
     sctx.textAlign = "center";
-    sctx.fillText("cible", cibleX, cibleY - 82);
+    sctx.fillText("cible : centre", cibleX, cibleY - 96);
     sctx.textAlign = "left";
 
     var deg = state.theta * 180 / Math.PI;
@@ -765,7 +755,7 @@
         }
         cctx.stroke();
       }
-      var target = parseFloat(potInput.value);
+      var target = TARGET_CM;
       line(function (pt) { return pt.c; }, "#00e5ff", 1.2);
       line(function (pt) { return pt.d; }, "#ff8800", 1.8);
       cctx.font = "11px monospace";
@@ -786,7 +776,7 @@
       acc += elapsed;
       while (acc >= PHYS_DT) { physics(); acc -= PHYS_DT; }
       if (now - lastChart > 40 && !drag.on) {
-        history.push({ t: simT, d: state.x * 100, c: parseFloat(potInput.value) });
+        history.push({ t: simT, d: state.x * 100, c: TARGET_CM });
         if (history.length > 1500) { history.shift(); }
         lastChart = now;
       }
@@ -794,7 +784,7 @@
     drawScene();
     drawChart();
     distOut.textContent = (state.x * 100).toFixed(1) + " cm";
-    cibleOut.textContent = potInput.value + " cm";
+    cibleOut.textContent = TARGET_CM + " cm";
     angOut.textContent = (state.theta * 180 / Math.PI).toFixed(1) + "°";
     velOut.textContent = (state.v * 100).toFixed(1) + " cm/s";
     requestAnimationFrame(loop);
