@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ball &amp; Beam Lab — Chariot au centre</title>
+<title>Ball &amp; Beam Lab — Réplique du montage Arduino PID</title>
 <style>
   :root {
     --bg: #0d1117;
     --panel: #161b22;
-    --panel2: #0b0e14;
+    --panel2: #000000;
     --border: #2d333b;
     --text: #e6edf3;
     --muted: #8b949e;
@@ -16,7 +16,6 @@
     --blue: #58a6ff;
     --green: #3fb950;
     --red: #f85149;
-    --yellow: #d29922;
   }
   * { box-sizing: border-box; }
   body {
@@ -117,7 +116,7 @@
 
   .readouts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .readouts div {
-    background: var(--panel2);
+    background: #10151d;
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 6px 12px;
@@ -127,38 +126,43 @@
   .readouts b { font-size: 15px; font-variant-numeric: tabular-nums; }
 
   .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
-  .slider-row label { color: var(--muted); min-width: 230px; }
+  .slider-row label { color: var(--muted); min-width: 250px; }
   .slider-row input { flex: 1; accent-color: var(--accent); }
-  .slider-row output { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  .slider-row output { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v3.0</span></h1>
-  <p>Un capteur au centre mesure l'écart du chariot. <b>Attrape le chariot et pousse-le</b> : ton code doit le ramener au centre.</p>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.0</span></h1>
+  <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
 
   <section class="panel">
-    <h2>⚙️ SYSTÈME — chariot sur rail inclinable, capteur au centre</h2>
+    <h2>⚙️ SYSTÈME — rail sur charnière, NEMA-17 + manivelle, HC-SR04 à gauche, chariot</h2>
     <canvas id="sim" width="1060" height="470"></canvas>
-    <canvas id="chart" width="1060" height="150"></canvas>
+    <canvas id="chart" width="1060" height="170"></canvas>
     <div class="readouts">
-      <div><span>Position chariot</span><b id="posOut">0.00 m</b></div>
-      <div><span>Écart au centre (capteur)</span><b id="ecartOut">+0.00 m</b></div>
+      <div><span>HC-SR04 : distance capteur → chariot</span><b id="distOut">28.0 cm</b></div>
+      <div><span>Cible (potentiomètre)</span><b id="cibleOut">28 cm</b></div>
       <div><span>Angle rail</span><b id="angOut">0.0°</b></div>
-      <div><span>Vitesse</span><b id="velOut">0.00 m/s</b></div>
+      <div><span>Vitesse chariot</span><b id="velOut">0.0 cm/s</b></div>
     </div>
     <div class="slider-row">
-      <label>Période d'échantillonnage du contrôleur</label>
-      <input type="range" id="ts" min="0.005" max="0.1" step="0.005" value="0.02">
-      <output id="tsVal">20 ms</output>
+      <label>🎛️ Potentiomètre — distance cible (comme sur la vidéo)</label>
+      <input type="range" id="pot" min="8" max="30" step="1" value="28">
+      <output id="potVal">28 cm</output>
     </div>
-    <div class="help">🎯 Objectif : garder le chariot au <b>centre du rail</b> (cible fixe, 0 m). Attrape le chariot à la souris, pousse-le, relâche : le contrôleur doit le recentrer. Physique : ẍ = g·sin θ − f·v, rail limité à ±20°.</div>
+    <div class="slider-row">
+      <label>⏱️ Période d'échantillonnage du contrôleur (30 ms sur l'Arduino)</label>
+      <input type="range" id="ts" min="0.005" max="0.1" step="0.005" value="0.03">
+      <output id="tsVal">30 ms</output>
+    </div>
+    <div class="help">🤏 Attrape le chariot et pousse-le le long du rail. Le capteur HC-SR04 (à gauche) mesure la distance en continu : ton contrôleur doit maintenir la distance de consigne. Rail de 36 cm, inclinaison limitée à ±14°, frottements de roulement inclus.</div>
   </section>
 
   <section class="panel">
-    <h2>💻 TON CODE — écris ton contrôleur, exécute, observe</h2>
+    <h2>💻 TON CODE — comme le PID_v1 de l'Arduino, mais en direct dans le navigateur</h2>
     <div class="toolbar">
       <button id="btnRun" class="btn primary">▶ Exécuter le code</button>
       <button id="btnStop" class="btn">⏸ Pause</button>
@@ -172,10 +176,10 @@
     <textarea id="code" spellcheck="false"></textarea>
     <div id="console"><div class="info">Console prête. log("…") écrit ici, les erreurs de ton code apparaissent en rouge.</div></div>
     <div class="help">
-      Ton code doit définir <code>function controle(etat, mem, log)</code> et retourner l'angle du rail en radians.
-      <code>etat</code> = <code>{ x, v, theta, consigne: 0, t, dt, tenu }</code> (consigne = centre ;
-      <code>tenu</code> = true pendant que tu tiens le chariot) · <code>mem</code> = objet persistant ·
-      <code>log(texte)</code> = console. L'angle retourné est borné automatiquement à ±0.35 rad.
+      Ton code doit définir <code>function controle(etat, mem, log)</code> et retourner l'angle du rail en radians (borné à ±0.25).
+      <code>etat</code> = <code>{ d, v, theta, consigne, t, dt, tenu }</code> avec <code>d</code> = distance capteur→chariot en cm,
+      <code>v</code> = vitesse en cm/s, <code>consigne</code> = distance cible en cm (potentiomètre),
+      <code>tenu</code> = true pendant que tu tiens le chariot. <code>mem</code> = objet persistant · <code>log(texte)</code> = console.
     </div>
   </section>
 
@@ -202,80 +206,77 @@
     chart = document.createElement("canvas");
     chart.id = "chart";
     chart.width = 1060;
-    chart.height = 150;
+    chart.height = 170;
     sim.parentNode.insertBefore(chart, sim.nextSibling);
   }
   var sctx = sim.getContext("2d");
   var cctx = chart.getContext("2d");
 
   var G = 9.81;
-  var SCALE = 240;
-  var HALF_LEN = 1.7;
-  var FRICTION = 0.5;
-  var THETA_MAX = 0.35;
+  var BEAM_CM = 36;
+  var HALF_M = BEAM_CM / 200;
+  var PX_PER_M = 2400;
+  var FRICTION = 0.4;
+  var THETA_MAX = 0.25;
   var PHYS_DT = 1 / 240;
 
   var state, mem, ctrlFn, running, ctrlAcc, simT;
   var history = [];
-  var drag = { on: false, lastS: 0, lastT: 0 };
+  var drag = { on: false, lastS: 0, lastT: 0, estV: 0 };
 
   var codeEl = document.getElementById("code");
   var consoleEl = document.getElementById("console");
   var runState = document.getElementById("runState");
+  var potInput = document.getElementById("pot");
   var tsInput = document.getElementById("ts");
+  var potVal = document.getElementById("potVal");
   var tsVal = document.getElementById("tsVal");
-  var posOut = document.getElementById("posOut");
-  var ecartOut = document.getElementById("ecartOut");
+  var distOut = document.getElementById("distOut");
+  var cibleOut = document.getElementById("cibleOut");
   var angOut = document.getElementById("angOut");
   var velOut = document.getElementById("velOut");
 
   var EX_PID = [
-    "// Contrôleur PID — objectif : garder le chariot au CENTRE (consigne = 0)",
-    "// Retourne l'angle du rail en radians (borné à ±0.35 automatiquement)",
+    "// PID façon Arduino PID_v1 — la cible est la distance HC-SR04 → chariot (cm)",
+    "// Retourne l'angle du rail en radians (borné à ±0.25 automatiquement)",
     "function controle(etat, mem, log) {",
-    "  const Kp = 0.35, Ki = 0.03, Kd = 0.55;",
+    "  const Kp = 0.09, Ki = 0.005, Kd = 0.04;",
     "",
-    "  const err = etat.consigne - etat.x;   // écart au centre, mesuré par le capteur",
+    "  const err = etat.consigne - etat.d;   // écart en cm, mesuré par le HC-SR04",
     "",
-    "  // Terme intégral, borné pour ne pas gonfler quand l'angle sature",
+    "  // Terme intégral borné (anti-windup simplifié)",
     "  let integ = (mem.integ || 0) + err * etat.dt;",
-    "  const integMax = 0.35 / Math.max(Ki, 1e-9) * 0.5;",
-    "  integ = Math.max(-integMax, Math.min(integMax, integ));",
+    "  integ = Math.max(-8, Math.min(8, integ));",
     "",
-    "  // Dérivée sur la mesure : -v, donc pas de coup quand on lâche le chariot",
+    "  // Dérivée sur la mesure : -v, pas de coup quand on lâche le chariot",
     "  const u = Kp * err + Ki * integ + Kd * (-etat.v);",
-    "",
-    "  // Anti-windup : on n'accumule pas si l'angle est déjà en saturation",
-    "  if ((u > 0.35 && err > 0) || (u < -0.35 && err < 0)) {",
-    "    integ = mem.integ || 0;",
-    "  }",
     "  mem.integ = integ;",
     "",
-    "  if (!mem.ok && Math.abs(err) < 0.03 && Math.abs(etat.v) < 0.03) {",
+    "  if (!mem.ok && Math.abs(err) < 0.5 && Math.abs(etat.v) < 0.5) {",
     "    mem.ok = true;",
-    '    log("✅ Chariot recentré à t = " + etat.t.toFixed(1) + " s");',
+    '    log("✅ Chariot à la cible (" + etat.consigne + " cm) à t = " + etat.t.toFixed(1) + " s");',
     "  }",
-    "  if (mem.ok && Math.abs(err) > 0.05) { mem.ok = false; }",
+    "  if (mem.ok && Math.abs(err) > 1) { mem.ok = false; }",
     "",
     "  return u;",
     "}"
   ].join("\n");
 
   var EX_BANG = [
-    "// Tout-ou-Rien : deux inclinaisons fixes, ça oscille mais ça recentre à peu près",
+    "// Tout-ou-Rien : deux inclinaisons fixes, ça oscille autour de la cible",
     "function controle(etat, mem, log) {",
-    "  const err = etat.consigne - etat.x;",
-    "  if (err > 0.05)  return 0.18;",
-    "  if (err < -0.05) return -0.18;",
+    "  const err = etat.consigne - etat.d;",
+    "  if (err > 1.5)  return 0.15;",
+    "  if (err < -1.5) return -0.15;",
     "  return 0;",
     "}"
   ].join("\n");
 
   var EX_UNSTABLE = [
     "// Contrôleur volontairement INSTABLE : l'angle suit une sinusoïde.",
-    "// Le chariot part au bout du rail… c'est ce qu'il faut éviter !",
+    "// Le chariot va se coller à une extrémité… c'est ce qu'il faut éviter !",
     "function controle(etat, mem, log) {",
-    "  return 0.3 * Math.sin(3 * etat.t);",
+    "  return 0.2 * Math.sin(3 * etat.t);",
     "}"
   ].join("\n");
 
@@ -299,12 +300,13 @@
   }
 
   function fullReset() {
-    state = { s: 1.2, v: 0, theta: 0, thetaCmd: 0 };
+    state = { x: 0.28, v: 0, theta: 0, thetaCmd: 0 };
     mem = {};
     simT = 0;
     ctrlAcc = 0;
     history = [];
     drag.on = false;
+    drag.estV = 0;
     sim.classList.remove("dragging");
   }
 
@@ -318,14 +320,14 @@
   document.getElementById("btnRun").addEventListener("click", function () {
     try {
       var fn = compile(codeEl.value);
-      var test = fn({ x: 0, v: 0, theta: 0, consigne: 0, t: 0, dt: 0.02, tenu: false }, {}, function () {});
+      var test = fn({ d: 28, v: 0, theta: 0, consigne: 28, t: 0, dt: 0.03, tenu: false }, {}, function () {});
       if (typeof test !== "number" || isNaN(test)) {
         throw new Error("controle() doit retourner un nombre (l'angle en radians). Reçu : " + String(test));
       }
       ctrlFn = fn;
       mem = {};
       running = true;
-      runState.textContent = "✅ Ton code tourne — pousse le chariot et regarde-le revenir.";
+      runState.textContent = "✅ Ton code tourne — pousse le chariot et regarde-le revenir à la cible.";
       runState.className = "ok";
       logLine("▶ Code exécuté : controle(etat, mem, log) chargé.", "ok");
     } catch (e) {
@@ -344,7 +346,7 @@
 
   document.getElementById("btnReset").addEventListener("click", function () {
     fullReset();
-    logLine("↺ Chariot réinitialisé à +1.2 m (mem vidé).", "info");
+    logLine("↺ Chariot réinitialisé à 28 cm (mem vidé).", "info");
   });
 
   document.getElementById("ex1").addEventListener("click", function () { codeEl.value = EX_PID; });
@@ -360,6 +362,10 @@
     }
   });
 
+  potInput.addEventListener("input", function () {
+    potVal.textContent = potInput.value + " cm";
+  });
+  potVal.textContent = potInput.value + " cm";
   tsInput.addEventListener("input", function () {
     tsVal.textContent = Math.round(parseFloat(tsInput.value) * 1000) + " ms";
   });
@@ -375,26 +381,29 @@
     };
   }
 
-  function cartScreen() {
-    var cx = sim.width / 2, cy = sim.height * 0.52;
+  function pivot() { return { x: sim.width / 2, y: sim.height * 0.52 }; }
+
+  function beamPoint(sMeters) {
+    var p = pivot();
     return {
-      x: cx + state.s * Math.cos(state.theta) * SCALE,
-      y: cy + state.s * Math.sin(state.theta) * SCALE
+      x: p.x + sMeters * Math.cos(state.theta) * PX_PER_M,
+      y: p.y + sMeters * Math.sin(state.theta) * PX_PER_M
     };
   }
 
-  function railCoord(p) {
-    var cx = sim.width / 2, cy = sim.height * 0.52;
-    return ((p.x - cx) * Math.cos(state.theta) + (p.y - cy) * Math.sin(state.theta)) / SCALE;
+  function cartRailCoord(p) {
+    var pv = pivot();
+    return ((p.x - pv.x) * Math.cos(state.theta) + (p.y - pv.y) * Math.sin(state.theta)) / PX_PER_M;
   }
 
   sim.addEventListener("pointerdown", function (evt) {
     var p = canvasPos(evt);
-    var c = cartScreen();
-    if (Math.hypot(p.x - c.x, p.y - c.y) < 70) {
+    var c = beamPoint(state.x - HALF_M);
+    if (Math.hypot(p.x - c.x, p.y - c.y - 20) < 70) {
       drag.on = true;
-      drag.lastS = state.s;
+      drag.lastS = state.x;
       drag.lastT = performance.now();
+      drag.estV = 0;
       sim.classList.add("dragging");
       try { sim.setPointerCapture(evt.pointerId); } catch (_) {}
     }
@@ -403,14 +412,14 @@
   sim.addEventListener("pointermove", function (evt) {
     if (!drag.on) { return; }
     var now = performance.now();
-    var s = clamp(railCoord(canvasPos(evt)), -HALF_LEN + 0.06, HALF_LEN - 0.06);
+    var s = clamp(cartRailCoord(canvasPos(evt)) + HALF_M, 0.015, BEAM_CM / 100 - 0.015);
     var dt = (now - drag.lastT) / 1000;
     if (dt > 0.01) {
-      drag.estV = clamp((s - drag.lastS) / dt, -1.5, 1.5);
+      drag.estV = clamp((s - drag.lastS) / dt, -1.2, 1.2);
       drag.lastS = s;
       drag.lastT = now;
     }
-    state.s = s;
+    state.x = s;
   });
 
   function release() {
@@ -419,23 +428,23 @@
     sim.classList.remove("dragging");
     state.v = drag.estV || 0;
     drag.estV = 0;
-    state.lost = false;
   }
   sim.addEventListener("pointerup", release);
   sim.addEventListener("pointercancel", release);
 
   function runController(dt) {
+    var dCm = state.x * 100;
+    var vCm = state.v * 100;
+    var target = parseFloat(potInput.value);
     if (!running || drag.on) { return state.thetaCmd || 0; }
     if (!ctrlFn) {
-      var err = -state.s;
-      mem.integ = clamp((mem.integ || 0) + err * dt, -2, 2);
-      var deriv = (err - (mem.prevErr ?? err)) / dt;
-      mem.prevErr = err;
-      return clamp(0.35 * err + 0.03 * mem.integ + 0.55 * deriv, -THETA_MAX, THETA_MAX);
+      var err = target - dCm;
+      mem.integ = clamp((mem.integ || 0) + err * dt, -8, 8);
+      return clamp(0.09 * err + 0.005 * mem.integ + 0.04 * (-vCm), -THETA_MAX, THETA_MAX);
     }
     try {
       var out = ctrlFn(
-        { x: state.s, v: state.v, theta: state.theta, consigne: 0, t: simT, dt: dt, tenu: false },
+        { d: dCm, v: vCm, theta: state.theta, consigne: target, t: simT, dt: dt, tenu: false },
         mem,
         function (txt) { logLine(String(txt)); }
       );
@@ -468,126 +477,235 @@
     state.theta += (state.thetaCmd - state.theta) * 0.25;
     var a = G * Math.sin(state.theta) - FRICTION * state.v;
     state.v += a * PHYS_DT;
-    state.s += state.v * PHYS_DT;
+    state.x += state.v * PHYS_DT;
     simT += PHYS_DT;
-    if (Math.abs(state.s) > HALF_LEN) {
-      state.s = clamp(state.s, -HALF_LEN, HALF_LEN);
+    if (state.x < 0.012 || state.x > BEAM_CM / 100 - 0.012) {
+      state.x = clamp(state.x, 0.012, BEAM_CM / 100 - 0.012);
       state.v = 0;
-      if (running && ctrlFn) { logLine("💥 Chariot au bout du rail à t = " + simT.toFixed(2) + " s", "err"); }
+      if (running && ctrlFn) { logLine("💥 Chariot en butée à t = " + simT.toFixed(2) + " s", "err"); }
     }
   }
 
-  function drawSensor(cx, cy, cartX, cartY) {
-    sctx.strokeStyle = "#3d444d";
-    sctx.lineWidth = 4;
-    sctx.beginPath();
-    sctx.moveTo(cx, cy - 150);
-    sctx.lineTo(cx, cy - 118);
-    sctx.stroke();
-
-    sctx.fillStyle = "#1c2431";
-    rrect(sctx, cx - 30, cy - 186, 60, 40, 8);
+  function drawStepperMotor(cx, cy) {
+    var mx = cx - 120, my = cy + 148;
+    sctx.fillStyle = "#3d444d";
+    sctx.fillRect(mx - 130, my + 34, 270, 12);
+    sctx.fillStyle = "#1a1f27";
+    rrect(sctx, mx - 55, my - 40, 110, 74, 6);
     sctx.fill();
     sctx.strokeStyle = "#4d5666";
     sctx.lineWidth = 2;
-    rrect(sctx, cx - 30, cy - 186, 60, 40, 8);
+    rrect(sctx, mx - 55, my - 40, 110, 74, 6);
     sctx.stroke();
-    sctx.fillStyle = "#58a6ff";
-    sctx.beginPath();
-    sctx.arc(cx, cy - 166, 9, 0, Math.PI * 2);
-    sctx.fill();
-    sctx.fillStyle = "#0b0e14";
-    sctx.beginPath();
-    sctx.arc(cx, cy - 166, 4, 0, Math.PI * 2);
-    sctx.fill();
-
+    for (var i = 0; i < 4; i++) {
+      sctx.strokeStyle = "#2a313a";
+      sctx.beginPath();
+      sctx.moveTo(mx - 55 + 8, my - 40 + 12 + i * 16);
+      sctx.lineTo(mx + 55 - 8, my - 40 + 12 + i * 16);
+      sctx.stroke();
+    }
     sctx.fillStyle = "#8b949e";
-    sctx.font = "11px sans-serif";
+    sctx.font = "10px sans-serif";
     sctx.textAlign = "center";
-    sctx.fillText("CAPTEUR", cx, cy - 192);
+    sctx.fillText("NEMA-17", mx, my + 6);
+    sctx.fillText("pas-à-pas", mx, my + 18);
     sctx.textAlign = "left";
 
-    sctx.strokeStyle = "rgba(88, 166, 255, 0.55)";
-    sctx.setLineDash([5, 6]);
+    var shaft = my - 40;
+    sctx.fillStyle = "#c9d1d9";
+    sctx.fillRect(mx - 5, shaft - 10, 10, 10);
+
+    var crankAngle = -Math.PI / 2 + state.theta * 7;
+    var pinR = 42;
+    var pinX = mx + pinR * Math.cos(crankAngle);
+    var pinY = shaft - 10 + pinR * Math.sin(crankAngle);
+
+    sctx.strokeStyle = "#6e7681";
+    sctx.lineWidth = 3;
+    sctx.beginPath();
+    sctx.arc(mx, shaft - 10, pinR, 0, Math.PI * 2);
+    sctx.stroke();
+    sctx.strokeStyle = "#30363d";
+    sctx.lineWidth = 9;
+    sctx.beginPath();
+    sctx.moveTo(mx, shaft - 10);
+    sctx.lineTo(pinX, pinY);
+    sctx.stroke();
+
+    var endL = beamPoint(-HALF_M + 0.012);
+    sctx.strokeStyle = "#a3714f";
+    sctx.lineWidth = 5;
+    sctx.beginPath();
+    sctx.moveTo(pinX, pinY);
+    sctx.lineTo(endL.x, endL.y + 16);
+    sctx.stroke();
+    sctx.fillStyle = "#c9d1d9";
+    sctx.beginPath();
+    sctx.arc(pinX, pinY, 4.5, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.beginPath();
+    sctx.arc(endL.x, endL.y + 16, 4.5, 0, Math.PI * 2);
+    sctx.fill();
+  }
+
+  function drawHingeTower(cx, cy) {
+    sctx.fillStyle = "#232a33";
+    sctx.beginPath();
+    sctx.moveTo(cx - 26, cy + 96);
+    sctx.lineTo(cx + 26, cy + 96);
+    sctx.lineTo(cx + 8, cy + 6);
+    sctx.lineTo(cx - 8, cy + 6);
+    sctx.closePath();
+    sctx.fill();
+    sctx.strokeStyle = "#3d444d";
+    sctx.lineWidth = 2;
+    sctx.stroke();
+  }
+
+  function drawSensorHead(bx, by, cartX, cartY, th) {
+    sctx.save();
+    sctx.translate(bx, by);
+    sctx.rotate(th);
+    sctx.fillStyle = "#0d3b66";
+    rrect(sctx, -12, -52, 30, 36, 4);
+    sctx.fill();
+    sctx.strokeStyle = "#58a6ff";
+    sctx.lineWidth = 1.5;
+    rrect(sctx, -12, -52, 30, 36, 4);
+    sctx.stroke();
+    sctx.fillStyle = "#c9d1d9";
+    sctx.beginPath();
+    sctx.arc(-2, -44, 7, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.beginPath();
+    sctx.arc(12, -44, 7, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.fillStyle = "#1a1f27";
+    sctx.beginPath();
+    sctx.arc(-2, -44, 3.5, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.beginPath();
+    sctx.arc(12, -44, 3.5, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.restore();
+
+    sctx.strokeStyle = "rgba(88, 166, 255, 0.5)";
+    sctx.setLineDash([6, 8]);
     sctx.lineWidth = 1.5;
     sctx.beginPath();
-    sctx.moveTo(cx, cy - 146);
-    sctx.lineTo(cartX, cartY - 40);
+    sctx.moveTo(bx + 4, by - 34);
+    sctx.lineTo(cartX - 10, cartY - 26);
     sctx.stroke();
     sctx.setLineDash([]);
+
+    var midX = (bx + cartX) / 2, midY = (by + cartY) / 2 - 58;
+    sctx.fillStyle = "#58a6ff";
+    sctx.font = "12px monospace";
+    sctx.textAlign = "center";
+    sctx.fillText("HC-SR04 : " + (state.x * 100).toFixed(1) + " cm", midX, midY);
+    sctx.textAlign = "left";
+  }
+
+  function drawChariot(ctx, bx, by, th, held) {
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(th);
+    ctx.fillStyle = held ? "#4a5a35" : "#b3591e";
+    rrect(ctx, -26, -46, 52, 26, 5);
+    ctx.fill();
+    ctx.strokeStyle = held ? "#3fb950" : "#7a3c12";
+    ctx.lineWidth = 2;
+    rrect(ctx, -26, -46, 52, 26, 5);
+    ctx.stroke();
+    ctx.fillStyle = "#0d3b66";
+    ctx.fillRect(-16, -54, 32, 9);
+    function wheel(x) {
+      ctx.fillStyle = "#14181f";
+      ctx.beginPath();
+      ctx.arc(x, -9, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#6e7681";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, -9, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    wheel(-15);
+    wheel(15);
+    ctx.restore();
   }
 
   function drawScene() {
     var w = sim.width, h = sim.height;
-    var cx = w / 2, cy = h * 0.52;
+    var p = pivot();
     sctx.clearRect(0, 0, w, h);
 
     var grad = sctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#0b0e14");
-    grad.addColorStop(1, "#11161f");
+    grad.addColorStop(0, "#05070a");
+    grad.addColorStop(1, "#0d1420");
     sctx.fillStyle = grad;
     sctx.fillRect(0, 0, w, h);
 
-    sctx.strokeStyle = "rgba(63, 185, 80, 0.9)";
+    sctx.strokeStyle = "#2a313a";
+    sctx.lineWidth = 3;
+    sctx.beginPath();
+    sctx.moveTo(20, p.y + 182);
+    sctx.lineTo(w - 20, p.y + 182);
+    sctx.stroke();
+
+    drawHingeTower(p.x, p.y);
+    drawStepperMotor(p.x, p.y);
+
+    sctx.save();
+    sctx.translate(p.x, p.y);
+    sctx.rotate(state.theta);
+
+    var halfPx = HALF_M * PX_PER_M;
+
+    sctx.fillStyle = "#b3591e";
+    rrect(sctx, -halfPx, -14, halfPx * 2, 14, 4);
+    sctx.fill();
+    sctx.strokeStyle = "#7a3c12";
+    sctx.lineWidth = 2;
+    rrect(sctx, -halfPx, -14, halfPx * 2, 14, 4);
+    sctx.stroke();
+    sctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+    for (var tick = -halfPx + 20; tick < halfPx - 10; tick += 40) {
+      sctx.fillRect(tick, -12, 3, 10);
+    }
+
+    sctx.fillStyle = "#c9d1d9";
+    sctx.beginPath();
+    sctx.arc(0, -4, 5, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.restore();
+
+    var endL = beamPoint(-HALF_M);
+    var cartB = beamPoint(state.x - HALF_M);
+    drawChariot(sctx, cartB.x, cartB.y, state.theta, drag.on);
+    drawSensorHead(endL.x, endL.y, cartB.x, cartB.y, state.theta);
+
+    var cibleX = p.x + (parseFloat(potInput.value) / 100 - HALF_M) * Math.cos(state.theta) * PX_PER_M;
+    var cibleY = p.y + (parseFloat(potInput.value) / 100 - HALF_M) * Math.sin(state.theta) * PX_PER_M;
+    sctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
     sctx.setLineDash([4, 5]);
     sctx.lineWidth = 2;
     sctx.beginPath();
-    sctx.moveTo(cx, cy - 100);
-    sctx.lineTo(cx, cy - 40);
+    sctx.moveTo(cibleX, cibleY - 74);
+    sctx.lineTo(cibleX, cibleY - 30);
     sctx.stroke();
     sctx.setLineDash([]);
-
-    drawCart(sctx, cx, cy);
-
-    sctx.save();
-    sctx.translate(cx, cy);
-    sctx.rotate(state.theta);
-
-    var half = HALF_LEN * SCALE;
-    var rail = sctx.createLinearGradient(-half, 0, half, 0);
-    rail.addColorStop(0, "#3d444d");
-    rail.addColorStop(0.5, "#8b949e");
-    rail.addColorStop(1, "#3d444d");
-    sctx.fillStyle = rail;
-    rrect(sctx, -half, -9, half * 2, 18, 9);
-    sctx.fill();
-    sctx.strokeStyle = "#1c2128";
-    sctx.lineWidth = 2;
-    rrect(sctx, -half, -9, half * 2, 18, 9);
-    sctx.stroke();
-
-    sctx.fillStyle = "#0b0e14";
-    sctx.beginPath();
-    sctx.arc(0, 0, 6, 0, Math.PI * 2);
-    sctx.fill();
-
-    var rx = state.s * SCALE;
-    drawChariot(sctx, rx, drag.on);
-
-    sctx.strokeStyle = "rgba(247, 129, 102, 0.45)";
-    sctx.lineWidth = 2;
-    sctx.beginPath();
-    sctx.moveTo(rx, 0);
-    sctx.lineTo(rx, 42);
-    sctx.stroke();
-    sctx.restore();
-
-    var cartC = cartScreen();
-    drawSensor(cx, cy, cartC.x, cartC.y);
-
-    var midX = (cx + cartC.x) / 2, midY = (cy + cartC.y) / 2;
-    var ecart = state.s;
-    sctx.fillStyle = "#58a6ff";
-    sctx.font = "12px monospace";
+    sctx.fillStyle = "#00e5ff";
+    sctx.font = "bold 12px sans-serif";
     sctx.textAlign = "center";
-    sctx.fillText("écart mesuré : " + (ecart >= 0 ? "+" : "") + ecart.toFixed(2) + " m", midX, midY - 52);
+    sctx.fillText("cible", cibleX, cibleY - 82);
     sctx.textAlign = "left";
 
     var deg = state.theta * 180 / Math.PI;
     sctx.fillStyle = "#8b949e";
     sctx.font = "14px monospace";
     sctx.fillText("θ = " + deg.toFixed(1) + "°", 16, 28);
-    sctx.fillText("x = " + state.s.toFixed(2) + " m", 16, 50);
+    sctx.fillText("d = " + (state.x * 100).toFixed(1) + " cm", 16, 50);
     sctx.fillText("t = " + simT.toFixed(1) + " s", 16, 72);
     sctx.fillStyle = ctrlFn ? "#3fb950" : "#8b949e";
     sctx.fillText(ctrlFn ? "contrôleur : TON CODE" : "contrôleur : PID intégré", 16, h - 16);
@@ -597,41 +715,6 @@
     sctx.textAlign = "right";
     sctx.fillText("🤏 attrape le chariot et pousse-le", w - 14, h - 16);
     sctx.textAlign = "left";
-  }
-
-  function drawChariot(ctx, rx, held) {
-    ctx.fillStyle = held ? "#2a3f2a" : "#1c2431";
-    rrect(ctx, rx - 24, -46, 48, 30, 6);
-    ctx.fill();
-    ctx.strokeStyle = held ? "#3fb950" : "#4d5666";
-    ctx.lineWidth = 2;
-    rrect(ctx, rx - 24, -46, 48, 30, 6);
-    ctx.stroke();
-    ctx.fillStyle = "#58a6ff";
-    ctx.fillRect(rx - 9, -54, 18, 9);
-
-    function wheel(x) {
-      ctx.fillStyle = "#0b0e14";
-      ctx.beginPath();
-      ctx.arc(x, -8, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#6e7681";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, -8, 7, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    wheel(rx - 14);
-    wheel(rx + 14);
-  }
-
-  function drawCart(ctx, cx, cy) {
-    ctx.strokeStyle = "#3d444d";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx - 430, cy + 96);
-    ctx.lineTo(cx + 430, cy + 96);
-    ctx.stroke();
   }
 
   function rrect(ctx, x, y, wd, ht, r) {
@@ -648,41 +731,51 @@
   function drawChart() {
     var w = chart.width, h = chart.height;
     cctx.clearRect(0, 0, w, h);
-    cctx.fillStyle = "#0b0e14";
+    cctx.fillStyle = "#000";
     cctx.fillRect(0, 0, w, h);
-    cctx.strokeStyle = "#58a6ff";
-    cctx.setLineDash([4, 5]);
-    cctx.lineWidth = 1.2;
-    cctx.beginPath();
-    cctx.moveTo(0, h / 2);
-    cctx.lineTo(w, h / 2);
-    cctx.stroke();
-    cctx.setLineDash([]);
 
-    if (history.length < 2) { return; }
-    var t1 = simT, t0 = t1 - CHART_SPAN;
-
-    function line(get, color, width) {
-      cctx.strokeStyle = color;
-      cctx.lineWidth = width || 1.8;
+    cctx.strokeStyle = "#1a1f27";
+    cctx.lineWidth = 1;
+    for (var g = 0; g <= 36; g += 6) {
+      var gy = h - 24 - (g / 36) * (h - 40);
       cctx.beginPath();
-      var started = false;
-      for (var i = 0; i < history.length; i++) {
-        var p = history[i];
-        if (p.t < t0) { continue; }
-        var x = (p.t - t0) / CHART_SPAN * w;
-        var y = h / 2 - get(p) * (h / 2 - 10);
-        if (started) { cctx.lineTo(x, y); } else { cctx.moveTo(x, y); started = true; }
-      }
+      cctx.moveTo(40, gy);
+      cctx.lineTo(w - 10, gy);
       cctx.stroke();
+      cctx.fillStyle = "#6e7681";
+      cctx.font = "10px monospace";
+      cctx.fillText(g + "", 12, gy + 3);
     }
-    line(function (p) { return clamp(p.s / HALF_LEN, -1, 1); }, "#f78166");
-    line(function (p) { return clamp(p.th / THETA_MAX, -1, 1); }, "#3fb950", 1.2);
 
-    cctx.font = "11px sans-serif";
-    cctx.fillStyle = "#f78166"; cctx.fillText("position chariot", 8, 14);
-    cctx.fillStyle = "#58a6ff"; cctx.fillText("cible (centre)", 122, 14);
-    cctx.fillStyle = "#3fb950"; cctx.fillText("angle", 218, 14);
+    function yOf(cm) { return h - 24 - (clamp(cm, 0, 36) / 36) * (h - 40); }
+
+    if (history.length > 1) {
+      var t1 = simT, t0 = t1 - CHART_SPAN;
+      function line(get, color, width) {
+        cctx.strokeStyle = color;
+        cctx.lineWidth = width || 1.8;
+        cctx.beginPath();
+        var started = false;
+        for (var i = 0; i < history.length; i++) {
+          var pt = history[i];
+          if (pt.t < t0) { continue; }
+          var x = 40 + (pt.t - t0) / CHART_SPAN * (w - 50);
+          var y = yOf(get(pt));
+          if (started) { cctx.lineTo(x, y); } else { cctx.moveTo(x, y); started = true; }
+        }
+        cctx.stroke();
+      }
+      var target = parseFloat(potInput.value);
+      line(function (pt) { return pt.c; }, "#00e5ff", 1.2);
+      line(function (pt) { return pt.d; }, "#ff8800", 1.8);
+      cctx.font = "11px monospace";
+      cctx.fillStyle = "#ff8800"; cctx.fillText("distance mesurée", 48, 14);
+      cctx.fillStyle = "#00e5ff"; cctx.fillText("cible", 168, 14);
+    } else {
+      cctx.fillStyle = "#6e7681";
+      cctx.font = "12px monospace";
+      cctx.fillText("Serial Plotter — en attente de données…", 48, 20);
+    }
   }
 
   var lastChart = 0, prev = performance.now(), acc = 0;
@@ -693,17 +786,17 @@
       acc += elapsed;
       while (acc >= PHYS_DT) { physics(); acc -= PHYS_DT; }
       if (now - lastChart > 40 && !drag.on) {
-        history.push({ t: simT, s: state.s, th: state.theta });
+        history.push({ t: simT, d: state.x * 100, c: parseFloat(potInput.value) });
         if (history.length > 1500) { history.shift(); }
         lastChart = now;
       }
     }
     drawScene();
     drawChart();
-    posOut.textContent = state.s.toFixed(2) + " m";
-    ecartOut.textContent = (state.s >= 0 ? "+" : "") + state.s.toFixed(2) + " m";
+    distOut.textContent = (state.x * 100).toFixed(1) + " cm";
+    cibleOut.textContent = potInput.value + " cm";
     angOut.textContent = (state.theta * 180 / Math.PI).toFixed(1) + "°";
-    velOut.textContent = state.v.toFixed(2) + " m/s";
+    velOut.textContent = (state.v * 100).toFixed(1) + " cm/s";
     requestAnimationFrame(loop);
   }
 
