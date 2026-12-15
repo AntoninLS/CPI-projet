@@ -133,7 +133,7 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v5.1</span></h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v5.2</span></h1>
   <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
@@ -436,11 +436,11 @@
     if (!ctrlFn) {
       var err = target - state.filtered;
       mem.integ = clamp((mem.integ || 0) + err * dt, -8, 8);
-      return clamp(0.01 * err + 0.001 * mem.integ + 0.006 * (-state.vCtl), -THETA_MAX, THETA_MAX);
+      return clamp(0.01 * err + 0.001 * mem.integ + 0.006 * (-state.vCtl * 100), -THETA_MAX, THETA_MAX);
     }
     try {
       var out = ctrlFn(
-        { d: state.filtered, v: state.vCtl, theta: state.theta, consigne: target, t: simT, dt: dt, tenu: false },
+        { d: state.filtered, v: state.vCtl * 100, theta: state.theta, consigne: target, t: simT, dt: dt, tenu: false },
         mem,
         function (txt) { logLine(String(txt)); }
       );
