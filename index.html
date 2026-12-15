@@ -133,7 +133,7 @@
 </head>
 <body>
 <header>
-  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.1</span></h1>
+  <h1>🎯 Ball &amp; Beam Lab <span style="font-size:12px; color:#3fb950; border:1px solid #2ea043; border-radius:10px; padding:2px 8px; vertical-align:middle;">v4.2</span></h1>
   <p>Réplique du montage « Arduino PID Control System (Ball and Beam) » — stepper + manivelle, capteur HC-SR04, chariot 3D. Pousse le chariot, ton code le ramène à la cible.</p>
 </header>
 <div class="wrap">
@@ -234,7 +234,7 @@
     "// PID façon Arduino PID_v1 — objectif : chariot au CENTRE (consigne = 18 cm fixe)",
     "// Retourne l'angle du rail en radians (borné à ±0.25 automatiquement)",
     "function controle(etat, mem, log) {",
-    "  const Kp = 0.09, Ki = 0.005, Kd = 0.04;",
+    "  const Kp = 0.02, Ki = 0.001, Kd = 0.04;",
     "",
     "  const err = etat.consigne - etat.d;   // écart au centre en cm, mesuré par le HC-SR04",
     "",
@@ -430,7 +430,7 @@
     if (!ctrlFn) {
       var err = target - dCm;
       mem.integ = clamp((mem.integ || 0) + err * dt, -8, 8);
-      return clamp(0.09 * err + 0.005 * mem.integ + 0.04 * (-vCm), -THETA_MAX, THETA_MAX);
+      return clamp(0.02 * err + 0.001 * mem.integ + 0.04 * (-vCm), -THETA_MAX, THETA_MAX);
     }
     try {
       var out = ctrlFn(
@@ -681,14 +681,14 @@
     sctx.setLineDash([4, 5]);
     sctx.lineWidth = 2;
     sctx.beginPath();
-    sctx.moveTo(cibleX, cibleY - 74);
-    sctx.lineTo(cibleX, cibleY - 30);
+    sctx.moveTo(cibleX, cibleY - 56);
+    sctx.lineTo(cibleX, cibleY + 18);
     sctx.stroke();
     sctx.setLineDash([]);
     sctx.fillStyle = "#00e5ff";
     sctx.font = "bold 12px sans-serif";
     sctx.textAlign = "center";
-    sctx.fillText("cible : centre", cibleX, cibleY - 96);
+    sctx.fillText("cible : centre", cibleX, cibleY - 64);
     sctx.textAlign = "left";
 
     var deg = state.theta * 180 / Math.PI;
